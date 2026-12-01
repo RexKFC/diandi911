@@ -252,8 +252,10 @@ const loadingModes = document.querySelector('.loading-modes');
 const pageButtons = document.querySelectorAll('.demo-pages button');
 const sampleFollowup = '月经改到19号';
 const weightRequest = '体重52.3公斤，比昨天下降0.2公斤。';
-const weightFeedbackLead = '本次体重52.3公斤，较9月21日记录的50公斤下降了20公斤';
-const fullWeightFeedback = weightFeedbackLead + '。饮食减少：主动节食、胃口变差、运动量增加：健身、体力劳动变多。';
+const weightFeedbackLead = '本次体重52.3公斤，比昨天的52.5公斤下降0.2公斤';
+const fullWeightFeedback = weightFeedbackLead
+  + '。体重的日常变化可能与饮水、进食和测量时间有关。若这几天有饮食减少、健身或体力劳动变多的情况，可以一并记下来，方便回顾。'
+  + '建议尽量在每天同一时间、相似条件下测量，结合近一周的记录观察整体趋势。';
 let activePage = 'flow';
 let flowMode = 'multi-delete';
 let loadingScenario = 'thinking';
@@ -759,7 +761,7 @@ function startLoadingDemo(scenario = loadingScenario) {
   if (parallel) streamParallelPreviousFeedback(response.querySelector('.weight-feedback'));
   else if (scenario === 'stream' && !reducedMotion.matches) {
     const text = response.querySelector('.weight-feedback span');
-    const preview = weightFeedbackLead + '。饮食减少：主动节';
+    const preview = fullWeightFeedback.slice(0, weightFeedbackLead.length + 10);
     let end = weightFeedbackLead.length;
     function revealNext() {
       text.textContent = preview.slice(0, ++end);
