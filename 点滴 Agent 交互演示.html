@@ -68,7 +68,13 @@
     from { opacity:0; }
     to { opacity:1; }
   }
-  .chart-toggle { display:block; margin-top:4px; color:#386fa9; font-size:13px; }
+  .chart-toggle { display:block; margin:4px 0 0 auto; color:#386fa9; font-size:13px; white-space:nowrap; }
+  .weight-details.is-collapsed { display:flex; align-items:center; gap:8px; margin-top:8px; padding:8px; border-radius:8px; background:var(--answer); }
+  .weight-details.is-collapsed .weight-feedback { display:flex; align-items:center; flex:1; min-width:0; margin:0; padding:0; }
+  .weight-details.is-collapsed .weight-feedback span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .weight-details.is-collapsed .weight-chart { flex:none; padding:0; }
+  .weight-details.is-collapsed .weight-chart svg { display:none; }
+  .weight-details.is-collapsed .chart-toggle { margin-top:0; }
   .warning { margin:0; padding:0 8px; height:32px; color:var(--muted); font-size:13px; line-height:24px; }
   .records { display:grid; gap:8px; padding:8px; }
   .record { position:relative; display:grid; min-height:72px; gap:4px; align-content:center; padding:8px; border-radius:8px; background:#fff; text-align:left; }
@@ -80,6 +86,7 @@
   .checkbox svg { visibility:hidden; }
   [aria-pressed="true"] .checkbox svg { visibility:visible; }
   .actions { display:flex; justify-content:flex-end; padding:8px 8px 16px; gap:8px; }
+  .actions[hidden] { display:none; }
   .action { height:40px; min-width:80px; padding:0 15px; border:1px solid #b5b5b5; border-radius:22px; color:#555; }
   .action.primary { color:var(--pink); border-color:var(--pink); }
   .action.danger { color:var(--red); border-color:var(--red); }
@@ -91,10 +98,11 @@
   .custom-row input { display:block; width:100%; height:37px; border-radius:8px; background:#fff; border:.5px solid var(--pink); padding:0 14px; outline:none; caret-color:var(--pink); transform-origin:top left; }
   .custom-row input::placeholder { color:#c8c8c8; opacity:1; }
   .custom-form .action { font-weight:500; }
-  .custom-form .action.primary:disabled { background:#e6e6e6; border-color:transparent; color:#cfcfcf; opacity:1; }
   .custom-error { display:block; color:#b92459; padding:4px 8px 0; min-height:0; }
   .custom-error:empty { display:none; }
+  .comparison-track { position:relative; overflow:clip; }
   .comparison { padding:8px 8px 0; }
+  .comparison-outgoing { position:absolute; inset:0 0 auto; pointer-events:none; }
   .comparison-group + .comparison-group { border-top:1px solid #eee; margin-top:8px; padding-top:8px; }
   .comparison-value { min-height:44px; padding:0 8px; gap:8px; }
   .comparison-value em { font-style:normal; color:var(--pink); }
@@ -149,7 +157,6 @@
       <button type="button" data-loading="thinking">人等 Agent</button>
       <button type="button" data-loading="question">Agent 等人</button>
       <button type="button" data-loading="stream">反馈内容输出中</button>
-      <button type="button" data-loading="stream-parallel">反馈内容输出中 · 并行</button>
     </nav>
     <button class="reset" type="button">重新演示</button>
   </aside>
@@ -250,6 +257,7 @@ const composerSend = composer.querySelector('button');
 const modes = document.querySelector('.modes');
 const loadingModes = document.querySelector('.loading-modes');
 const pageButtons = document.querySelectorAll('.demo-pages button');
+const thinkingLabel = '正在思考....';
 const sampleFollowup = '月经改到19号';
 const weightRequest = '体重52.3公斤，比昨天下降0.2公斤。';
 const weightFeedbackLead = '本次体重52.3公斤，比昨天的52.5公斤下降0.2公斤';
@@ -262,7 +270,7 @@ let loadingScenario = 'thinking';
 let waitingForFollowup = false;
 let state;
 let timer;
-let parallelWeightTimer;
+let weightPreviewTimer;
 let toastTimer;
 let cardHeight;
 let cardResize;
@@ -333,7 +341,7 @@ function begin(mode, message = requests[mode], preserveHistory = false, continue
   resetTask(mode, message, preserveHistory);
   if (activePage === 'flow') flowMode = mode;
   modes.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === mode));
-  progress('正在理解..', () => progress('正在查询...', () => {
+  progress(thinkingLabel, () => progress('正在查询...', () => {
     if (continueWith) { continueWith(); return; }
     state.step = mode.endsWith('delete') ? 'delete' : mode === 'multi-edit' ? 'weights' : 'cycle';
     render();
@@ -356,10 +364,10 @@ function cancel() {
 function question(text, body, variant = '') {
   return `<section class="answer ${variant}"><p class="question">${icon('ai')}${escapeHtml(text)}</p>${body}</section>`;
 }
-function actions(label, action, variant = 'primary', disabled = false, extraClass = '') {
-  return `<div class="actions ${extraClass}">
-    <button type="button" class="action" data-action="cancel">取消</button>
-    <button type="button" class="action ${variant}" data-action="${action}" ${disabled ? 'disabled' : ''}>${label}</button>
+function actions(label, action, { variant = 'primary', extraClass = '', showCancel = true, hidden = false } = {}) {
+  return `<div class="actions ${extraClass}" ${hidden ? 'hidden' : ''}>
+    ${showCancel ? '<button type="button" class="action" data-action="cancel">取消</button>' : ''}
+    <button type="button" class="action ${variant}" data-action="${action}">${label}</button>
   </div>`;
 }
 function recordTile(record, index, selectable) {
@@ -376,7 +384,7 @@ function deleteView() {
   return question(multi ? '请选择要删除的记录' : '要删除这条记录项吗？',
     `<p class="warning">一旦删除，将无法找回</p>
       <div class="records">${records.map((record, index) => recordTile(record, index, multi)).join('')}</div>
-      ${!multi || state.selected.size ? actions('删除','delete','danger') : ''}`);
+      ${!multi || state.selected.size ? actions('删除','delete',{variant:'danger'}) : ''}`);
 }
 function chip(label, action, index, selected = false, pencil = false) {
   return `<button type="button" class="chip" data-action="${action}" data-index="${index}" aria-pressed="${selected}">${pencil ? icon('pen') : ''}${escapeHtml(label)}</button>`;
@@ -403,22 +411,30 @@ function optionsView() {
     footer = `<form class="custom-form"><div class="custom-row">
         <input name="custom" aria-label="${state.custom.label}" placeholder="其他" value="${escapeHtml(state.custom.value)}" maxlength="100" autocomplete="off">
         <span class="custom-error" role="status"></span>
-      </div>${actions('确定','custom-confirm','primary',!state.custom.value.trim())}</form>`;
+      </div>${actions('确定','custom-confirm',{showCancel:false, hidden:!state.custom.value.trim()})}</form>`;
   } else if (state.step === 'weights' && state.selected.size) {
-    footer = actions('确定','review');
+    footer = actions('确定','review',{showCancel:false});
   }
   return question(text,`<div class="chips">${choices.join('')}</div>${footer}`);
 }
-function reviewView() {
-  const row = state.queue[state.index];
+function reviewTitle() {
   const count = state.queue.length;
-  const title = '确认要修改以下记录吗？' + (count > 1 ? ` (${state.index + 1}/${count})` : '');
-  return question(title, `<div class="comparison">
+  return '确认要修改以下记录吗？' + (count > 1 ? ` (${state.index + 1}/${count})` : '');
+}
+
+function comparisonView() {
+  const row = state.queue[state.index];
+  return `<div class="comparison">
     <div class="comparison-group"><div class="comparison-label">修改前</div>
       <div class="comparison-value">${icon(row.icon)}<span>${row.name}：${escapeHtml(row.old)}</span></div></div>
     <div class="comparison-group"><div class="comparison-label">修改后</div>
       <div class="comparison-value">${icon(row.icon)}<span>${row.name}：<em>${escapeHtml(row.next)}</em></span></div></div>
-    </div>${actions('确认修改','apply','primary',false,'compare-actions')}`, 'review');
+  </div>`;
+}
+
+function reviewView() {
+  return question(reviewTitle(),
+    `<div class="comparison-track">${comparisonView()}</div>${actions('确认修改','apply',{extraClass:'compare-actions'})}`, 'review');
 }
 function render() {
   request.textContent = state.request;
@@ -526,21 +542,40 @@ function acceptCustom() {
       : '请输入有效日期，如 10月12日。';
     return;
   }
-  clearTimeout(timer);
   state.custom = null;
-  if (state.step === 'weights') { weightReview(weights); return; }
-  if (state.step === 'date') { periodReview(date); return; }
+  if (state.step === 'weights') { progress(thinkingLabel, () => weightReview(weights)); return; }
+  if (state.step === 'date') { progress(thinkingLabel, () => periodReview(date)); return; }
   const month = parseInt(date,10);
   state.cycle = cycles.find(cycle => cycle.old === date)
     ?? { old:date, dates:[3,11,17].map(day => `${month}月${day}日`) };
-  askForNewDate();
+  progress(thinkingLabel, askForNewDate);
+}
+
+function slideToNextComparison(track) {
+  response.querySelector('.question').lastChild.textContent = reviewTitle();
+  const outgoing = track.firstElementChild;
+  if (reducedMotion.matches) {
+    outgoing.outerHTML = comparisonView();
+    return;
+  }
+
+  outgoing.classList.add('comparison-outgoing');
+  outgoing.inert = true;
+  track.insertAdjacentHTML('beforeend', comparisonView());
+  const incoming = track.lastElementChild;
+  const timing = { duration:300, easing:getComputedStyle(track).getPropertyValue('--card-ease').trim() };
+  const exit = outgoing.animate([{ transform:'translateX(0)' }, { transform:'translateX(-100%)' }], { ...timing, fill:'forwards' });
+  const enter = incoming.animate([{ transform:'translateX(100%)' }, { transform:'translateX(0)' }], timing);
+  Promise.allSettled([exit.finished, enter.finished]).then(() => outgoing.remove());
 }
 
 function confirmModification() {
+  const track = response.querySelector('.comparison-track');
+  if (track.querySelector('.comparison-outgoing')) return;
   state.committed.push(state.queue[state.index]);
   if (state.index + 1 < state.queue.length) {
     state.index++;
-    render();
+    slideToNextComparison(track);
     return;
   }
   const changed = state.committed[0];
@@ -552,7 +587,10 @@ function confirmModification() {
 
 function advanceAfterSelection(next) {
   clearTimeout(timer);
-  timer = setTimeout(next, 100);
+  timer = setTimeout(() => {
+    state.custom = null;
+    progress(thinkingLabel, next);
+  }, 100);
 }
 
 response.addEventListener('click', event => {
@@ -560,12 +598,6 @@ response.addEventListener('click', event => {
   if (!button || button.disabled) return;
   const index = Number(button.dataset.index);
   const action = button.dataset.action;
-  if (action === 'cancel' && state.custom) {
-    clearTimeout(timer);
-    state.custom = null;
-    render();
-    return;
-  }
   if (action === 'cancel') { cancel(); return; }
   if (action === 'custom-confirm') { acceptCustom(); return; }
   if (action === 'other') { openCustom(button); return; }
@@ -580,7 +612,11 @@ response.addEventListener('click', event => {
       ? deletionRecords.filter((_, i) => state.selected.has(i)) : [singleDeletion];
     progress('正在处理中...', () => finish(`已删除${records.map(record => record.summary).join('和')}，时间轴已同步更新`));
   }
-  if (action === 'review') weightReview(weightRecords.filter((_, i) => state.selected.has(i)));
+  if (action === 'review') {
+    const records = weightRecords.filter((_, i) => state.selected.has(i));
+    progress(thinkingLabel, () => weightReview(records));
+    return;
+  }
   if (action === 'apply') confirmModification();
   if (action === 'cycle') {
     state.cycle = cycles[index];
@@ -592,17 +628,14 @@ response.addEventListener('click', event => {
     response.querySelectorAll('[data-action="date"]').forEach(option => {
       option.setAttribute('aria-pressed', String(option === button));
     });
-    advanceAfterSelection(() => {
-      state.custom = null;
-      periodReview(state.cycle.dates[index]);
-    });
+    advanceAfterSelection(() => periodReview(state.cycle.dates[index]));
   }
 });
 response.addEventListener('submit', event => { event.preventDefault(); acceptCustom(); });
 response.addEventListener('input', event => {
   if (event.target.name !== 'custom' || !state.custom) return;
   state.custom.value = event.target.value;
-  response.querySelector('[data-action="custom-confirm"]').disabled = !state.custom.value.trim();
+  event.target.form.querySelector('.actions').hidden = !state.custom.value.trim();
   response.querySelector('.custom-error').textContent = '';
 });
 function showLimit() {
@@ -620,12 +653,18 @@ function checkInputLength(event, text) {
 }
 response.addEventListener('beforeinput', event => checkInputLength(event, event.data));
 response.addEventListener('paste', event => checkInputLength(event, event.clipboardData?.getData('text')));
+function closeCustom() {
+  if (!state.custom) return;
+  clearTimeout(timer);
+  state.custom = null;
+  render();
+}
+
 response.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && state.custom) {
-    clearTimeout(timer);
-    state.custom = null;
-    render();
-  }
+  if (event.key === 'Escape') closeCustom();
+});
+phone.addEventListener('click', event => {
+  if (!event.target.closest('input, button, .keyboard')) closeCustom();
 });
 
 function renderKeyboard() {
@@ -714,7 +753,8 @@ function resetLoadingCard() {
 }
 
 function weightFeedback(message, complete = false) {
-  return `<p class="result weight-feedback">${icon('ai')}<span>${escapeHtml(message)}</span></p>${complete ? weightChart() : ''}`;
+  const feedback = `<p class="result weight-feedback">${icon('ai')}<span>${escapeHtml(message)}</span></p>`;
+  return complete ? `<div class="weight-details">${feedback}${weightChart()}</div>` : feedback;
 }
 
 function weightChart() {
@@ -741,11 +781,10 @@ function weightChart() {
 }
 
 function startLoadingDemo(scenario = loadingScenario) {
-  clearTimeout(parallelWeightTimer);
+  clearTimeout(weightPreviewTimer);
   loadingScenario = scenario;
   waitingForFollowup = true;
-  const parallel = scenario === 'stream-parallel';
-  const weightScenario = parallel || scenario === 'stream';
+  const weightScenario = scenario === 'stream';
   resetTask('single-edit', weightScenario ? weightRequest : requests['single-edit']);
   resetLoadingCard();
   loadingModes.querySelectorAll('[data-loading]').forEach(button => {
@@ -753,60 +792,20 @@ function startLoadingDemo(scenario = loadingScenario) {
   });
   composerInput.value = weightScenario ? weightRequest : sampleFollowup;
   syncComposerSend();
-  state.step = { thinking:'progress', question:'cycle', stream:'weight-preview', 'stream-parallel':'weight-stream' }[scenario];
-  state.message = parallel ? '本次体重' : weightScenario ? weightFeedbackLead : '正在思考....';
+  state.step = { thinking:'progress', question:'cycle', stream:'weight-preview' }[scenario];
+  state.message = weightScenario ? weightFeedbackLead : thinkingLabel;
   render();
   timeline.scrollTop = 0;
 
-  if (parallel) streamParallelPreviousFeedback(response.querySelector('.weight-feedback'));
-  else if (scenario === 'stream' && !reducedMotion.matches) {
+  if (weightScenario && !reducedMotion.matches) {
     const text = response.querySelector('.weight-feedback span');
-    const preview = fullWeightFeedback.slice(0, weightFeedbackLead.length + 10);
+    const preview = fullWeightFeedback.slice(0, weightFeedbackLead.length + 36);
     let end = weightFeedbackLead.length;
     function revealNext() {
       text.textContent = preview.slice(0, ++end);
-      if (end < preview.length) timer = setTimeout(revealNext, 70);
+      if (end < preview.length) weightPreviewTimer = setTimeout(revealNext, 70);
     }
-    timer = setTimeout(revealNext, 70);
-  }
-}
-
-function preserveLatestCardPosition(update) {
-  const latestTop = cardViewport.getBoundingClientRect().top;
-  update();
-  const shift = cardViewport.getBoundingClientRect().top - latestTop;
-  if (shift) timeline.scrollBy({ top:shift, behavior:'instant' });
-}
-
-function streamParallelPreviousFeedback(feedback) {
-  const text = feedback.querySelector('span');
-  const characters = Array.from(fullWeightFeedback);
-  let index = Array.from(text.textContent).length;
-
-  function updateFeedback(update) {
-    if (history.contains(feedback)) preserveLatestCardPosition(update);
-    else update();
-  }
-
-  function showChart() {
-    updateFeedback(() => {
-      feedback.insertAdjacentHTML('afterend', weightChart());
-      feedback.nextElementSibling.classList.add('is-entering');
-    });
-  }
-
-  function revealNext() {
-    if (!feedback.isConnected) return;
-    updateFeedback(() => { text.textContent += characters[index++]; });
-    if (index < characters.length) parallelWeightTimer = setTimeout(revealNext, 70);
-    else parallelWeightTimer = setTimeout(showChart, 100);
-  }
-
-  if (reducedMotion.matches) {
-    text.textContent = fullWeightFeedback;
-    showChart();
-  } else {
-    parallelWeightTimer = setTimeout(revealNext, 70);
+    weightPreviewTimer = setTimeout(revealNext, 70);
   }
 }
 
@@ -815,17 +814,16 @@ function sendLoadingFollowup(message) {
   composerInput.blur();
   const previous = document.createElement('article');
   previous.className = 'card';
-  const parallel = loadingScenario === 'stream-parallel';
-  const pausedFeedback = loadingScenario === 'stream' ? response.innerHTML : '';
-  previous.innerHTML = `<time>9:41</time><p class="request">${escapeHtml(state.request)}</p>${pausedFeedback}`;
-  // Move the live output so its pending character updates continue on the old card.
-  if (parallel) previous.append(...response.childNodes);
+  const interruptsFeedback = loadingScenario === 'stream';
+  clearTimeout(weightPreviewTimer);
+  const interruptedFeedback = interruptsFeedback ? response.innerHTML : '';
+  previous.innerHTML = `<time>9:41</time><p class="request">${escapeHtml(state.request)}</p>${interruptedFeedback}`;
   history.append(previous);
   resetTask('single-edit', message, true);
   resetLoadingCard();
-  progress('正在思考....', () => {
-    if (parallel || pausedFeedback) {
-      streamLatestWeightFeedback(parallel ? null : previous);
+  progress(thinkingLabel, () => {
+    if (interruptsFeedback) {
+      streamLatestWeightFeedback();
       return;
     }
     state.step = 'cycle';
@@ -833,27 +831,14 @@ function sendLoadingFollowup(message) {
   });
 }
 
-function streamLatestWeightFeedback(previous) {
-  const task = state;
-
-  function completePreviousFeedback() {
-    if (state !== task || !previous?.isConnected) return;
-    preserveLatestCardPosition(() => {
-      previous.querySelector('.weight-feedback').outerHTML = weightFeedback(fullWeightFeedback, true);
-    });
-    revealLatestLoadingCard(task);
-  }
-
+function streamLatestWeightFeedback() {
   function showResult() {
     state.step = 'weight-result';
     state.message = fullWeightFeedback;
     render();
     const chart = response.querySelector('.weight-chart');
     chart.classList.add('is-entering');
-    revealLatestLoadingCard(task);
-    const [entrance] = chart.getAnimations();
-    if (entrance) entrance.finished.then(completePreviousFeedback, completePreviousFeedback);
-    else completePreviousFeedback();
+    revealLatestLoadingCard(state);
   }
 
   if (reducedMotion.matches) { showResult(); return; }
@@ -909,7 +894,7 @@ function switchDemo(page) {
   pageButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.page === page)));
   if (loading) startLoadingDemo();
   else {
-    clearTimeout(parallelWeightTimer);
+    clearTimeout(weightPreviewTimer);
     resetLoadingCard();
     begin(flowMode);
   }
@@ -925,9 +910,8 @@ loadingModes.addEventListener('click', event => {
 timeline.addEventListener('click', event => {
   const button = event.target.closest('.chart-toggle');
   if (!button) return;
-  const chart = button.previousElementSibling;
   const expand = button.getAttribute('aria-expanded') === 'false';
-  chart.style.display = expand ? '' : 'none';
+  button.closest('.weight-details').classList.toggle('is-collapsed', !expand);
   button.setAttribute('aria-expanded', String(expand));
   button.textContent = expand ? '收起' : '展开';
 });
