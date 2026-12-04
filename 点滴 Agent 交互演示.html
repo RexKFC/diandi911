@@ -60,6 +60,9 @@
   .weight-tag { display:inline-block; margin-top:6px; padding:0 2px; border:1px solid #d582ff; border-radius:3px; color:#ac57de; font-size:11px; line-height:14px; }
   .weight-feedback { line-height:27px; }
   .weight-feedback + .progress { margin-top:16px; line-height:28px; }
+  .weight-feedback-panel { margin-top:8px; border-radius:8px; background:var(--answer); }
+  .weight-feedback-panel .weight-feedback { margin:0; padding-bottom:0; }
+  .weight-feedback-panel .progress { margin:0; padding:0 8px 8px; line-height:27px; }
   .phone[data-demo="simulation"] .weight-feedback { font-size:15px; }
   .phone[data-demo="simulation"] .weight-details:not(.is-collapsed) .weight-chart svg { height:116px; }
   .weight-feedback:has(+ .weight-chart) { border-radius:8px 8px 0 0; padding-bottom:0; }
@@ -165,6 +168,7 @@
     <nav class="modes simulation-modes" aria-label="选择加载模拟流程" hidden>
       <button type="button" data-simulation="1" aria-pressed="true">流程 1</button>
       <button type="button" data-simulation="2" aria-pressed="false">流程 2</button>
+      <button type="button" data-simulation="3" aria-pressed="false">流程2.2</button>
     </nav>
     <button class="reset" type="button">重新演示</button>
   </aside>
@@ -861,7 +865,7 @@ function sendLoadingFollowup(message) {
   });
 }
 
-function streamLatestWeightFeedback(message = fullWeightFeedback, showOrganizing = false) {
+function streamLatestWeightFeedback(message = fullWeightFeedback, organizingPosition = null) {
   function showResult() {
     state.step = 'weight-result';
     state.message = message;
@@ -872,14 +876,22 @@ function streamLatestWeightFeedback(message = fullWeightFeedback, showOrganizing
   }
 
   function finishText() {
-    if (!showOrganizing) { showResult(); return; }
-    response.insertAdjacentHTML('beforeend', progressView(organizingLabel));
+    if (!organizingPosition) { showResult(); return; }
+    let statusContainer = response;
+    if (organizingPosition === 'inside') {
+      const feedback = response.querySelector('.weight-feedback');
+      statusContainer = document.createElement('div');
+      statusContainer.className = 'weight-feedback-panel';
+      feedback.before(statusContainer);
+      statusContainer.append(feedback);
+    }
+    statusContainer.insertAdjacentHTML('beforeend', progressView(organizingLabel));
     revealLatestLoadingCard(state);
     timer = setTimeout(showResult, 1000);
   }
 
   const reduced = reducedMotion.matches;
-  if (reduced && !showOrganizing) { showResult(); return; }
+  if (reduced && !organizingPosition) { showResult(); return; }
 
   const characters = Array.from(message);
   state.step = 'weight-stream';
@@ -942,13 +954,13 @@ function runLoadingSimulation(message) {
   resetTask('single-edit', message);
   resetLoadingCard();
   timeline.scrollTop = 0;
-  const showOrganizing = simulationFlow === '2';
-  const stages = showOrganizing ? simulationStages.slice(0, 2) : simulationStages;
+  const organizingPosition = { '2': 'below', '3': 'inside' }[simulationFlow];
+  const stages = organizingPosition ? simulationStages.slice(0, 2) : simulationStages;
   let stage = 0;
 
   function advance() {
     if (stage === stages.length) {
-      streamLatestWeightFeedback(simulationFeedback, showOrganizing);
+      streamLatestWeightFeedback(simulationFeedback, organizingPosition);
       return;
     }
     progress(stages[stage++], advance);
