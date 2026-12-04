@@ -14,7 +14,7 @@
   button:focus-visible,input:focus-visible { outline:2px solid #bf2461; outline-offset:2px; }
   img,svg { display:block; flex:none; }
   .stage { display:flex; align-items:flex-start; justify-content:center; gap:24px; padding:24px; }
-  .controls { position:sticky; top:24px; width:164px; flex:none; padding:12px; background:#fff; border-radius:14px; }
+  .controls { position:sticky; top:24px; width:190px; flex:none; padding:12px; background:#fff; border-radius:14px; }
   .demo-pages { display:flex; gap:4px; padding:3px; margin-bottom:10px; border-radius:9px; background:#f2f2f5; }
   .demo-pages button { flex:1; padding:6px 2px; border-radius:7px; white-space:nowrap; font-size:13px; color:#666; }
   .demo-pages [aria-pressed="true"] { background:#fff; color:#323232; font-weight:600; }
@@ -59,6 +59,9 @@
   .result .icon { display:inline-block; vertical-align:-4px; margin-right:8px; }
   .weight-tag { display:inline-block; margin-top:6px; padding:0 2px; border:1px solid #d582ff; border-radius:3px; color:#ac57de; font-size:11px; line-height:14px; }
   .weight-feedback { line-height:27px; }
+  .weight-feedback + .progress { margin-top:16px; line-height:28px; }
+  .phone[data-demo="simulation"] .weight-feedback { font-size:15px; }
+  .phone[data-demo="simulation"] .weight-details:not(.is-collapsed) .weight-chart svg { height:116px; }
   .weight-feedback:has(+ .weight-chart) { border-radius:8px 8px 0 0; padding-bottom:0; }
   .weight-chart { padding:4px 8px 8px; border-radius:0 0 8px 8px; background:var(--answer); }
   @media(prefers-reduced-motion:no-preference) {
@@ -145,7 +148,8 @@
   <aside class="controls" aria-label="演示控制">
     <nav class="demo-pages" aria-label="演示页">
       <button type="button" data-page="flow" aria-pressed="true">流程演示</button>
-      <button type="button" data-page="loading" aria-pressed="false">加载状态</button>
+      <button type="button" data-page="loading" aria-pressed="false">输出中断</button>
+      <button type="button" data-page="simulation" aria-pressed="false">加载模拟</button>
     </nav>
     <nav class="modes" aria-label="选择演示流程">
       <button type="button" data-mode="multi-delete">多选删除</button>
@@ -157,6 +161,10 @@
       <button type="button" data-loading="thinking">人等 Agent</button>
       <button type="button" data-loading="question">Agent 等人</button>
       <button type="button" data-loading="stream">反馈内容输出中</button>
+    </nav>
+    <nav class="modes simulation-modes" aria-label="选择加载模拟流程" hidden>
+      <button type="button" data-simulation="1" aria-pressed="true">流程 1</button>
+      <button type="button" data-simulation="2" aria-pressed="false">流程 2</button>
     </nav>
     <button class="reset" type="button">重新演示</button>
   </aside>
@@ -244,6 +252,8 @@ const requests = {
 const phone = document.querySelector('.phone');
 const timeline = document.querySelector('.timeline');
 const cardViewport = document.querySelector('.card-viewport');
+const activeCard = cardViewport.closest('.card');
+const cardTime = activeCard.querySelector('time');
 const cardContent = document.querySelector('.card-content');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const response = document.querySelector('.response');
@@ -256,9 +266,14 @@ const composerInput = composer.querySelector('input');
 const composerSend = composer.querySelector('button');
 const modes = document.querySelector('.modes');
 const loadingModes = document.querySelector('.loading-modes');
+const simulationModes = document.querySelector('.simulation-modes');
 const pageButtons = document.querySelectorAll('.demo-pages button');
 const thinkingLabel = '正在思考....';
 const sampleFollowup = '月经改到19号';
+const simulationRequest = '帮我记一下10点体重55公斤';
+const simulationFeedback = '本次体重55公斤，较9月21日记录的50公斤下降了20公斤。饮食减少：主动节食、胃口变差、运动量增加：健身、体力劳动变多。';
+const organizingLabel = '正在整理';
+const simulationStages = ['正在思考...', organizingLabel, '先别急着存，这里有个对不上的地方⚠️', '正在思考...'];
 const weightRequest = '体重52.3公斤，比昨天下降0.2公斤。';
 const weightFeedbackLead = '本次体重52.3公斤，比昨天的52.5公斤下降0.2公斤';
 const fullWeightFeedback = weightFeedbackLead
@@ -267,6 +282,7 @@ const fullWeightFeedback = weightFeedbackLead
 let activePage = 'flow';
 let flowMode = 'multi-delete';
 let loadingScenario = 'thinking';
+let simulationFlow = '1';
 let waitingForFollowup = false;
 let state;
 let timer;
@@ -436,7 +452,14 @@ function reviewView() {
   return question(reviewTitle(),
     `<div class="comparison-track">${comparisonView()}</div>${actions('确认修改','apply',{extraClass:'compare-actions'})}`, 'review');
 }
+function progressView(label) {
+  return `<div class="progress" role="status">${icon('thinking')}${escapeHtml(label)}</div>`;
+}
+
 function render() {
+  activeCard.hidden = state.step === 'idle';
+  const simulationResult = activePage === 'simulation' && (state.step === 'weight-stream' || state.step === 'weight-result');
+  cardTime.textContent = simulationResult ? '07:45' : '9:41';
   request.textContent = state.request;
   response.setAttribute('aria-live', state.step === 'weight-stream' ? 'off' : 'polite');
   const typing = Boolean(state.custom);
@@ -446,8 +469,11 @@ function render() {
   phone.classList.toggle('has-delete-selection', state.step === 'delete' && state.mode === 'multi-delete' && state.selected.size > 0);
   if (typing) renderKeyboard();
   switch (state.step) {
+    case 'idle':
+      response.replaceChildren();
+      break;
     case 'progress':
-      response.innerHTML = `<div class="progress" role="status">${icon('thinking')}${escapeHtml(state.message)}</div>`;
+      response.innerHTML = progressView(state.message);
       break;
     case 'result':
       response.innerHTML = `<p class="result">${icon('ai')}${escapeHtml(state.message)}</p>`;
@@ -725,6 +751,10 @@ function submitMessage(event) {
   event.preventDefault();
   const message = composerInput.value.trim();
   if (!message) return;
+  if (activePage === 'simulation') {
+    runLoadingSimulation(message);
+    return;
+  }
   if (activePage === 'loading' && waitingForFollowup) {
     sendLoadingFollowup(message);
     return;
@@ -831,23 +861,35 @@ function sendLoadingFollowup(message) {
   });
 }
 
-function streamLatestWeightFeedback() {
+function streamLatestWeightFeedback(message = fullWeightFeedback, showOrganizing = false) {
   function showResult() {
     state.step = 'weight-result';
-    state.message = fullWeightFeedback;
+    state.message = message;
     render();
     const chart = response.querySelector('.weight-chart');
     chart.classList.add('is-entering');
     revealLatestLoadingCard(state);
   }
 
-  if (reducedMotion.matches) { showResult(); return; }
+  function finishText() {
+    if (!showOrganizing) { showResult(); return; }
+    response.insertAdjacentHTML('beforeend', progressView(organizingLabel));
+    revealLatestLoadingCard(state);
+    timer = setTimeout(showResult, 1000);
+  }
 
-  const characters = Array.from(fullWeightFeedback);
+  const reduced = reducedMotion.matches;
+  if (reduced && !showOrganizing) { showResult(); return; }
+
+  const characters = Array.from(message);
   state.step = 'weight-stream';
-  state.message = characters[0];
+  state.message = reduced ? message : characters[0];
   render();
   revealLatestLoadingCard(state);
+  if (reduced) {
+    timer = setTimeout(finishText, 100);
+    return;
+  }
   const feedback = response.querySelector('.weight-feedback');
   const text = feedback.querySelector('span');
   let lineHeight = feedback.offsetHeight;
@@ -860,7 +902,7 @@ function streamLatestWeightFeedback() {
       revealLatestLoadingCard(state);
     }
     if (index < characters.length) timer = setTimeout(revealNextCharacter, 30);
-    else timer = setTimeout(showResult, 100);
+    else timer = setTimeout(finishText, 100);
   }
 
   timer = setTimeout(revealNextCharacter, 30);
@@ -884,15 +926,47 @@ function revealLatestLoadingCard(task) {
   }));
 }
 
+function prepareLoadingSimulation() {
+  clearTimeout(weightPreviewTimer);
+  resetTask('single-edit', '');
+  resetLoadingCard();
+  state.step = 'idle';
+  render();
+  timeline.scrollTop = 0;
+  composerInput.value = simulationRequest;
+  syncComposerSend();
+}
+
+function runLoadingSimulation(message) {
+  composerInput.blur();
+  resetTask('single-edit', message);
+  resetLoadingCard();
+  timeline.scrollTop = 0;
+  const showOrganizing = simulationFlow === '2';
+  const stages = showOrganizing ? simulationStages.slice(0, 2) : simulationStages;
+  let stage = 0;
+
+  function advance() {
+    if (stage === stages.length) {
+      streamLatestWeightFeedback(simulationFeedback, showOrganizing);
+      return;
+    }
+    progress(stages[stage++], advance);
+  }
+  advance();
+}
+
 function switchDemo(page) {
   if (activePage === page) return;
   activePage = page;
   phone.dataset.demo = page;
   const loading = page === 'loading';
-  modes.hidden = loading;
+  modes.hidden = page !== 'flow';
   loadingModes.hidden = !loading;
+  simulationModes.hidden = page !== 'simulation';
   pageButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.page === page)));
   if (loading) startLoadingDemo();
+  else if (page === 'simulation') prepareLoadingSimulation();
   else {
     clearTimeout(weightPreviewTimer);
     resetLoadingCard();
@@ -906,6 +980,15 @@ pageButtons.forEach(button => {
 loadingModes.addEventListener('click', event => {
   const scenario = event.target.closest('[data-loading]')?.dataset.loading;
   if (scenario) startLoadingDemo(scenario);
+});
+simulationModes.addEventListener('click', event => {
+  const flow = event.target.closest('[data-simulation]')?.dataset.simulation;
+  if (!flow) return;
+  simulationFlow = flow;
+  simulationModes.querySelectorAll('button').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.simulation === flow));
+  });
+  prepareLoadingSimulation();
 });
 timeline.addEventListener('click', event => {
   const button = event.target.closest('.chart-toggle');
@@ -921,6 +1004,7 @@ modes.addEventListener('click', event => {
 });
 document.querySelector('.reset').addEventListener('click', () => {
   if (activePage === 'loading') startLoadingDemo();
+  else if (activePage === 'simulation') prepareLoadingSimulation();
   else begin(state.mode);
 });
 composer.addEventListener('click', event => {
