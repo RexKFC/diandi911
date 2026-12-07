@@ -65,6 +65,15 @@
   .weight-feedback-panel { margin-top:8px; border-radius:8px; background:var(--answer); }
   .weight-feedback-panel .weight-feedback { margin:0; padding-bottom:0; }
   .weight-feedback-panel .progress { margin:0; padding:0 8px 8px; line-height:27px; }
+  .simulation-panel { margin-top:16px; padding:8px; border-radius:8px; background:var(--answer); }
+  .simulation-panel .result { margin:0; padding:0; font-size:14px; line-height:27px; }
+  .simulation-panel .result span { white-space:pre-line; }
+  .simulation-panel .progress { margin:8px 0 0; }
+  .simulation-panel .question { padding:8px 0; }
+  .simulation-panel .chips { padding:8px 0; }
+  .simulation-panel .chips[hidden] { display:none; }
+  .simulation-panel .chip { padding:0 12px; }
+  .simulation-panel .custom-row { padding:0 0 8px; }
   .phone[data-demo="simulation"] .weight-feedback { font-size:15px; }
   .phone[data-demo="simulation"] .weight-details:not(.is-collapsed) .weight-chart svg { height:116px; }
   .weight-feedback:has(+ .weight-chart) { border-radius:8px 8px 0 0; padding-bottom:0; }
@@ -168,7 +177,8 @@
       <button type="button" data-loading="stream">反馈内容输出中</button>
     </nav>
     <nav class="modes simulation-modes" aria-label="选择加载模拟流程" hidden>
-      <button type="button" data-simulation="1" aria-pressed="true">流程 1</button>
+      <button type="button" data-simulation="1.1" aria-pressed="true">流程 1.1</button>
+      <button type="button" data-simulation="1.2" aria-pressed="false">流程 1.2</button>
       <button type="button" data-simulation="2" aria-pressed="false">流程 2</button>
     </nav>
     <button class="reset" type="button">重新演示</button>
@@ -277,12 +287,7 @@ const sampleFollowup = '月经改到19号';
 const simulationRequest = '帮我记一下10点体重55公斤';
 const simulationFeedback = '本次体重55公斤，较9月21日记录的50公斤下降了20公斤。饮食减少：主动节食、胃口变差、运动量增加：健身、体力劳动变多。';
 const organizingLabel = '正在整理';
-const simulationWarning = [
-  '先别急着存，这里有个对不上的地方⚠️',
-  '你说要记的是 10 点的体重，',
-  '我再核对一下记录时间。'
-].join('\n');
-const simulationStages = ['正在思考...', organizingLabel, simulationWarning, '正在思考...'];
+const simulationWarning = '先别急着存，这里有个对不上的地方⚠️\n同一天相差了3kg，超出了常见的日内波动范围（一般0.5–1.5kg，主要受进食、饮水、排泄、水肿影响）。所以想跟你确认下：';
 const weightRequest = '体重52.3公斤，比昨天下降0.2公斤。';
 const weightFeedbackLead = '本次体重52.3公斤，比昨天的52.5公斤下降0.2公斤';
 const fullWeightFeedback = weightFeedbackLead
@@ -291,7 +296,7 @@ const fullWeightFeedback = weightFeedbackLead
 let activePage = 'flow';
 let flowMode = 'multi-delete';
 let loadingScenario = 'thinking';
-let simulationFlow = '1';
+let simulationFlow = '1.1';
 let waitingForFollowup = false;
 let state;
 let timer;
@@ -442,6 +447,18 @@ function optionsView() {
   }
   return question(text,`<div class="chips">${choices.join('')}</div>${footer}`);
 }
+function simulationQuestionView() {
+  const warning = simulationFlow === '1.1'
+    ? `<p class="result">${icon('ai')}<span>${escapeHtml(simulationWarning)}</span></p>` : '';
+  const choices = [chip('10点 55公斤','simulation-choice',0), chip('8点52公斤','simulation-choice',1)];
+  if (!state.custom) choices.push(chip('其他','other',0,false,true));
+  const form = state.custom ? `<form class="custom-form"><div class="custom-row">
+    <input name="custom" aria-label="输入其他体重" placeholder="其他" value="${escapeHtml(state.custom.value)}" maxlength="100" autocomplete="off">
+    <span class="custom-error" role="status"></span>
+    </div>${actions('确定','custom-confirm',{showCancel:false, hidden:!state.custom.value.trim()})}</form>` : '';
+  return `<section class="simulation-panel">${warning}<p class="question">${icon('ai')}<span>那个体重是正确的?</span></p>
+    <div class="chips">${choices.join('')}</div>${form}</section>`;
+}
 function reviewTitle() {
   const count = state.queue.length;
   return '确认要修改以下记录吗？' + (count > 1 ? ` (${state.index + 1}/${count})` : '');
@@ -494,6 +511,9 @@ function render() {
     case 'review':
       response.innerHTML = reviewView();
       break;
+    case 'simulation-question':
+      response.innerHTML = simulationQuestionView();
+      break;
     case 'weight-preview':
     case 'weight-stream':
     case 'weight-result':
@@ -529,7 +549,7 @@ function openCustom(button) {
   clearTimeout(timer);
   const origin = button.getBoundingClientRect();
   if (state.step === 'cycle') state.cycle = null;
-  const labels = { cycle:'输入经期日期', date:'输入修改后的日期', weights:'输入要修改的体重记录' };
+  const labels = { cycle:'输入经期日期', date:'输入修改后的日期', weights:'输入要修改的体重记录', 'simulation-question':'输入其他体重' };
   state.custom = { label:labels[state.step], value:'', numeric:false, uppercase:false };
   render();
   const input = response.querySelector('input');
@@ -569,6 +589,11 @@ function findWeights(value, includeSelected = true) {
 function acceptCustom() {
   const value = state.custom?.value.trim();
   if (!value) return;
+  if (state.step === 'simulation-question') {
+    state.custom = null;
+    progress(thinkingLabel, () => finish(`已记录你确认的体重：${value}。`));
+    return;
+  }
   const referenceMonth = parseInt(state.cycle?.old || '10',10);
   const date = dateText(value, referenceMonth);
   const weights = state.step === 'weights' ? findWeights(value) : [];
@@ -637,6 +662,12 @@ response.addEventListener('click', event => {
   if (action === 'cancel') { cancel(); return; }
   if (action === 'custom-confirm') { acceptCustom(); return; }
   if (action === 'other') { openCustom(button); return; }
+  if (action === 'simulation-choice') {
+    button.setAttribute('aria-pressed', 'true');
+    const value = index === 0 ? '10点 55公斤' : '8点 52公斤';
+    advanceAfterSelection(() => finish(`已记录你确认的体重：${value}。`));
+    return;
+  }
   if (action === 'toggle') {
     if (state.selected.has(index)) state.selected.delete(index);
     else state.selected.add(index);
@@ -957,18 +988,64 @@ function runLoadingSimulation(message) {
   resetTask('single-edit', message);
   resetLoadingCard();
   timeline.scrollTop = 0;
-  const showOrganizing = simulationFlow === '2';
-  const stages = showOrganizing ? simulationStages.slice(0, 2) : simulationStages;
-  let stage = 0;
-
-  function advance() {
-    if (stage === stages.length) {
-      streamLatestWeightFeedback(simulationFeedback, showOrganizing);
+  progress('正在思考...', () => progress(organizingLabel, () => {
+    if (simulationFlow === '2') {
+      streamLatestWeightFeedback(simulationFeedback, true);
       return;
     }
-    progress(stages[stage++], advance);
+    streamSimulationWarning();
+  }));
+}
+
+function streamSimulationWarning() {
+  state.step = 'simulation-stream';
+  response.innerHTML = `<section class="simulation-panel"><p class="result">${icon('ai')}<span></span></p></section>`;
+  const panel = response.querySelector('.simulation-panel');
+  const text = panel.querySelector('.result span');
+  const characters = Array.from(simulationWarning);
+  let index = 0;
+  let height = panel.offsetHeight;
+
+  function showQuestion() {
+    state.step = 'simulation-question';
+    render();
+    const questionText = response.querySelector('.question span');
+    const choices = response.querySelector('.chips');
+    const characters = Array.from(questionText.textContent);
+    questionText.textContent = '';
+    choices.hidden = true;
+    let index = 0;
+    function typeQuestion() {
+      questionText.textContent += characters[index++];
+      if (index < characters.length) timer = setTimeout(typeQuestion, 30);
+      else { choices.hidden = false; revealLatestLoadingCard(state); }
+    }
+    if (reducedMotion.matches) {
+      questionText.textContent = characters.join('');
+      choices.hidden = false;
+    } else typeQuestion();
   }
-  advance();
+
+  function pauseBeforeQuestion() {
+    panel.insertAdjacentHTML('beforeend', progressView(organizingLabel));
+    revealLatestLoadingCard(state);
+    timer = setTimeout(showQuestion, 1000);
+  }
+
+  function typeWarning() {
+    text.textContent += characters[index++];
+    if (panel.offsetHeight !== height) {
+      height = panel.offsetHeight;
+      revealLatestLoadingCard(state);
+    }
+    if (index < characters.length) timer = setTimeout(typeWarning, 30);
+    else timer = setTimeout(pauseBeforeQuestion, 100);
+  }
+
+  if (reducedMotion.matches) {
+    text.textContent = simulationWarning;
+    pauseBeforeQuestion();
+  } else typeWarning();
 }
 
 function switchDemo(page) {
