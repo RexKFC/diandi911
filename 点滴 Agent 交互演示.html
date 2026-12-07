@@ -177,8 +177,8 @@
       <button type="button" data-loading="stream">反馈内容输出中</button>
     </nav>
     <nav class="modes simulation-modes" aria-label="选择加载模拟流程" hidden>
-      <button type="button" data-simulation="1.1" aria-pressed="true">流程 1.1</button>
-      <button type="button" data-simulation="1.2" aria-pressed="false">流程 1.2</button>
+      <button type="button" data-simulation="1" aria-pressed="true">流程 1</button>
+      <button type="button" data-simulation="1.1" aria-pressed="false">流程 1.1</button>
       <button type="button" data-simulation="2" aria-pressed="false">流程 2</button>
     </nav>
     <button class="reset" type="button">重新演示</button>
@@ -296,7 +296,7 @@ const fullWeightFeedback = weightFeedbackLead
 let activePage = 'flow';
 let flowMode = 'multi-delete';
 let loadingScenario = 'thinking';
-let simulationFlow = '1.1';
+let simulationFlow = '1';
 let waitingForFollowup = false;
 let state;
 let timer;
@@ -448,15 +448,13 @@ function optionsView() {
   return question(text,`<div class="chips">${choices.join('')}</div>${footer}`);
 }
 function simulationQuestionView() {
-  const warning = simulationFlow === '1.1'
-    ? `<p class="result">${icon('ai')}<span>${escapeHtml(simulationWarning)}</span></p>` : '';
   const choices = [chip('10点 55公斤','simulation-choice',0), chip('8点52公斤','simulation-choice',1)];
   if (!state.custom) choices.push(chip('其他','other',0,false,true));
   const form = state.custom ? `<form class="custom-form"><div class="custom-row">
     <input name="custom" aria-label="输入其他体重" placeholder="其他" value="${escapeHtml(state.custom.value)}" maxlength="100" autocomplete="off">
     <span class="custom-error" role="status"></span>
     </div>${actions('确定','custom-confirm',{showCancel:false, hidden:!state.custom.value.trim()})}</form>` : '';
-  return `<section class="simulation-panel">${warning}<p class="question">${icon('ai')}<span>那个体重是正确的?</span></p>
+  return `<section class="simulation-panel"><p class="question">${icon('ai')}<span>哪个体重是正确的？</span></p>
     <div class="chips">${choices.join('')}</div>${form}</section>`;
 }
 function reviewTitle() {
@@ -1038,13 +1036,27 @@ function streamSimulationWarning() {
       height = panel.offsetHeight;
       revealLatestLoadingCard(state);
     }
+    if (simulationFlow === '1.1') {
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const lines = Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+      const thirdLine = lines[2];
+      if (thirdLine && thirdLine.right >= panel.getBoundingClientRect().left + panel.clientWidth / 2) {
+        timer = setTimeout(showQuestion, 30);
+        return;
+      }
+    }
     if (index < characters.length) timer = setTimeout(typeWarning, 30);
+    else if (simulationFlow === '1.1') showQuestion();
     else timer = setTimeout(pauseBeforeQuestion, 100);
   }
 
   if (reducedMotion.matches) {
-    text.textContent = simulationWarning;
-    pauseBeforeQuestion();
+    if (simulationFlow === '1.1') showQuestion();
+    else {
+      text.textContent = simulationWarning;
+      pauseBeforeQuestion();
+    }
   } else typeWarning();
 }
 
