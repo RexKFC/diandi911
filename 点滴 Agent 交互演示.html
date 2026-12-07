@@ -55,6 +55,9 @@
   .question .icon { margin-top:3px; }
   .progress,.result { color:#999; margin:8px 0 0; font-size:14px; line-height:25px; }
   .progress { display:flex; align-items:center; gap:8px; }
+  .progress.is-multiline { align-items:flex-start; }
+  .progress.is-multiline .icon { flex:none; margin-top:2.5px; }
+  .progress.is-multiline span { white-space:pre-line; }
   .result { color:#666; background:var(--answer); padding:8px; border-radius:8px; overflow-wrap:anywhere; }
   .result .icon { display:inline-block; vertical-align:-4px; margin-right:8px; }
   .weight-tag { display:inline-block; margin-top:6px; padding:0 2px; border:1px solid #d582ff; border-radius:3px; color:#ac57de; font-size:11px; line-height:14px; }
@@ -255,7 +258,6 @@ const phone = document.querySelector('.phone');
 const timeline = document.querySelector('.timeline');
 const cardViewport = document.querySelector('.card-viewport');
 const activeCard = cardViewport.closest('.card');
-const cardTime = activeCard.querySelector('time');
 const cardContent = document.querySelector('.card-content');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const response = document.querySelector('.response');
@@ -275,7 +277,12 @@ const sampleFollowup = '月经改到19号';
 const simulationRequest = '帮我记一下10点体重55公斤';
 const simulationFeedback = '本次体重55公斤，较9月21日记录的50公斤下降了20公斤。饮食减少：主动节食、胃口变差、运动量增加：健身、体力劳动变多。';
 const organizingLabel = '正在整理';
-const simulationStages = ['正在思考...', organizingLabel, '先别急着存，这里有个对不上的地方⚠️', '正在思考...'];
+const simulationWarning = [
+  '先别急着存，这里有个对不上的地方⚠️',
+  '你说要记的是 10 点的体重，',
+  '我再核对一下记录时间。'
+].join('\n');
+const simulationStages = ['正在思考...', organizingLabel, simulationWarning, '正在思考...'];
 const weightRequest = '体重52.3公斤，比昨天下降0.2公斤。';
 const weightFeedbackLead = '本次体重52.3公斤，比昨天的52.5公斤下降0.2公斤';
 const fullWeightFeedback = weightFeedbackLead
@@ -455,13 +462,14 @@ function reviewView() {
     `<div class="comparison-track">${comparisonView()}</div>${actions('确认修改','apply',{extraClass:'compare-actions'})}`, 'review');
 }
 function progressView(label) {
+  if (label.includes('\n')) {
+    return `<div class="progress is-multiline" role="status">${icon('thinking')}<span>${escapeHtml(label)}</span></div>`;
+  }
   return `<div class="progress" role="status">${icon('thinking')}${escapeHtml(label)}</div>`;
 }
 
 function render() {
   activeCard.hidden = state.step === 'idle';
-  const simulationResult = activePage === 'simulation' && (state.step === 'weight-stream' || state.step === 'weight-result');
-  cardTime.textContent = simulationResult ? '07:45' : '9:41';
   request.textContent = state.request;
   response.setAttribute('aria-live', state.step === 'weight-stream' ? 'off' : 'polite');
   const typing = Boolean(state.custom);
@@ -880,7 +888,7 @@ function streamLatestWeightFeedback(message = fullWeightFeedback, showOrganizing
     panel.className = 'weight-feedback-panel';
     feedback.before(panel);
     panel.append(feedback);
-    panel.insertAdjacentHTML('beforeend', progressView(organizingLabel));
+    panel.insertAdjacentHTML('beforeend', progressView('图表绘制中...'));
     revealLatestLoadingCard(state);
     timer = setTimeout(showResult, 1000);
   }
